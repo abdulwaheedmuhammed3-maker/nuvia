@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.RemoteInput as AndroidRemoteInput
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.graphics.drawable.toBitmap
 import android.os.Build
@@ -19,18 +20,6 @@ import com.nuvia.app.data.NotificationRecord
 import com.nuvia.app.data.NuviaStore
 
 class NuviaNotificationListener : NotificationListenerService() {
-
-    companion object {
-        const val ACTION_LAUNCHER_ISLAND_EVENT =
-            "com.ilauncher.android.action.NUVIA_ISLAND_EVENT"
-        private const val LAUNCHER_PACKAGE = "com.ilauncher.android"
-        private const val EXTRA_EVENT = "event"
-        private const val EXTRA_KEY = "key"
-        private const val EXTRA_APP_PACKAGE = "app_package"
-        private const val EXTRA_APP_NAME = "app_name"
-        private const val EXTRA_TITLE = "title"
-        private const val EXTRA_MESSAGE = "message"
-    }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -336,6 +325,16 @@ class NuviaNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        const val ACTION_LAUNCHER_ISLAND_EVENT =
+            "com.ilauncher.android.action.NUVIA_ISLAND_EVENT"
+        private const val LAUNCHER_PACKAGE = "com.ilauncher.android"
+        private const val EXTRA_EVENT = "event"
+        private const val EXTRA_KEY = "key"
+        private const val EXTRA_APP_PACKAGE = "app_package"
+        private const val EXTRA_APP_NAME = "app_name"
+        private const val EXTRA_TITLE = "title"
+        private const val EXTRA_MESSAGE = "message"
+
         private const val CHANNEL_ID = "nuvia_replacements_v2"
         private const val NATIVE_PERMANENT_ID = 9999
 
