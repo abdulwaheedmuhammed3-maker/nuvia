@@ -2,7 +2,7 @@
 
 **Nuvia** is an early native Android notification companion built with Kotlin and Jetpack Compose. The first foundation includes a modern dark dashboard, a notification inbox, per-app selection, permission setup, an in-app Dynamic Island preview, a floating overlay preview, and a notification replacement service.
 
-> Project version: 0.1.11.
+> Project version: 0.1.12.
 
 Project status: GitHub Actions builds and tests the debug APK on pushes to main, and builds signed release APKs for version-matched published GitHub Releases. Device-level behaviour still needs verification on the target Android/HyperOS phone.
 
@@ -15,6 +15,15 @@ Project status: GitHub Actions builds and tests the debug APK on pushes to main,
 5. Sync the project, then run the `app` configuration on an Android 8.0+ device.
 
 The project targets Android 16 (API 36) and supports Android 8.0 (API 26) and later.
+
+## iLauncher Dynamic Island bridge (0.1.12)
+
+When iLauncher is installed alongside Nuvia, Nuvia sends a package-targeted event to `com.ilauncher.android` when one of its notification islands opens or is dismissed. iLauncher can mirror the active app icon, app name and short notification text inside its home-screen Dynamic Island capsule.
+
+- Nuvia remains responsible for the real Xiaomi HyperOS Focus Notification / HyperIsland surface.
+- The iLauncher capsule is a launcher-only visual companion; it does not replace Android's notification shade or create a second notification listener.
+- Nuvia sends events only to the explicit iLauncher package. Notification text is passed locally between the two installed apps and is not uploaded.
+- If iLauncher is not installed, Nuvia continues to operate normally and ignores the missing receiver.
 
 ## First-run setup
 

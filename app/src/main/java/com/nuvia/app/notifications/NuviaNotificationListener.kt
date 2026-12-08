@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.RemoteInput as AndroidRemoteInput
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.graphics.drawable.toBitmap
 import android.os.Build
@@ -84,12 +85,24 @@ class NuviaNotificationListener : NotificationListenerService() {
             false
         }
 
+        if (islandShown) {
+            publishLauncherIslandEvent(
+                event = "show",
+                key = sbn.key,
+                appPackage = sbn.packageName,
+                appName = appName,
+                title = visibleTitle,
+                message = visibleMessage
+            )
+        }
+
         // In island mode, only replace the source after both the island and its quiet
         // shade copy have succeeded. Replacement-only mode remains independently available.
         if (deliveryPlan.shouldPostQuietCopy(islandShown)) {
             val replacementPosted = publishReplacement(sbn, appName, title, message)
             if (shouldDismissIslandAfterReplacementFailure(islandShown, replacementPosted)) {
                 NuviaHyperIslandController.dismiss(this, sbn.key)
+                publishLauncherIslandEvent(event = "dismiss", key = sbn.key)
             }
         }
     }
@@ -123,6 +136,34 @@ class NuviaNotificationListener : NotificationListenerService() {
         if (shouldRemoveMirrorForSourceRemoval(reason, REASON_LISTENER_CANCEL)) {
             NotificationManagerCompat.from(this).cancel("nuvia:${sbn.key}", sbn.id)
             NuviaHyperIslandController.dismiss(this, sbn.key)
+            publishLauncherIslandEvent(event = "dismiss", key = sbn.key)
+        }
+    }
+
+    /**
+     * Sends a small, explicit event to iLauncher so its home-screen island can
+     * mirror Nuvia's active notification while the launcher is visible.
+     * The actual Xiaomi HyperIsland remains Nuvia's native notification surface.
+     */
+    private fun publishLauncherIslandEvent(
+        event: String,
+        key: String,
+        appPackage: String? = null,
+        appName: String? = null,
+        title: String? = null,
+        message: String? = null
+    ) {
+        runCatching {
+            val intent = Intent(ACTION_LAUNCHER_ISLAND_EVENT).apply {
+                setPackage(LAUNCHER_PACKAGE)
+                putExtra(EXTRA_EVENT, event)
+                putExtra(EXTRA_KEY, key)
+                appPackage?.let { putExtra(EXTRA_APP_PACKAGE, it) }
+                appName?.let { putExtra(EXTRA_APP_NAME, it) }
+                title?.let { putExtra(EXTRA_TITLE, it) }
+                message?.let { putExtra(EXTRA_MESSAGE, it) }
+            }
+            sendBroadcast(intent)
         }
     }
 
@@ -284,6 +325,16 @@ class NuviaNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        const val ACTION_LAUNCHER_ISLAND_EVENT =
+            "com.ilauncher.android.action.NUVIA_ISLAND_EVENT"
+        private const val LAUNCHER_PACKAGE = "com.ilauncher.android"
+        private const val EXTRA_EVENT = "event"
+        private const val EXTRA_KEY = "key"
+        private const val EXTRA_APP_PACKAGE = "app_package"
+        private const val EXTRA_APP_NAME = "app_name"
+        private const val EXTRA_TITLE = "title"
+        private const val EXTRA_MESSAGE = "message"
+
         private const val CHANNEL_ID = "nuvia_replacements_v2"
         private const val NATIVE_PERMANENT_ID = 9999
 
