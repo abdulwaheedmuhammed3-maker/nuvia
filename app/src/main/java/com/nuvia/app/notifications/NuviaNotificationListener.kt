@@ -429,7 +429,7 @@ class NuviaNotificationListener : NotificationListenerService() {
                 .build()
 
             NotificationManagerCompat.from(this).notify(summaryTag, summaryId, summary)
-            manager.activeNotifications.any { it.tag == summaryTag && it.id == summaryId }
+            activeNotifications.orEmpty().any { it.tag == summaryTag && it.id == summaryId }
         }.getOrDefault(false)
     }
     private fun AndroidRemoteInput.toCompatRemoteInput(): androidx.core.app.RemoteInput {
