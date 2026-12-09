@@ -109,8 +109,9 @@ class NuviaNotificationListener : NotificationListenerService() {
         if (sbn.packageName == packageName) {
             // A mirrored shade card is posted by Nuvia with the original source key in its tag.
             // Dismissing that card should dismiss the matching item in Nuvia's own centre too.
-            if (sbn.tag?.startsWith("nuvia:") == true) {
-                val sourceKey = sbn.tag.removePrefix("nuvia:")
+            val mirrorTag = sbn.tag
+            if (mirrorTag?.startsWith("nuvia:") == true) {
+                val sourceKey = mirrorTag.removePrefix("nuvia:")
                 NuviaStore.markNotificationInactive(this, sourceKey)
                 NuviaNotificationActions.forget(sourceKey)
             }
@@ -172,8 +173,10 @@ class NuviaNotificationListener : NotificationListenerService() {
      */
     private fun reconcileActiveNotifications() {
         runCatching {
-            activeNotifications.orEmpty().forEach { sbn ->
-                if (sbn.packageName != packageName && !shouldPreserveOriginal(sbn)) {
+            val current = activeNotifications.orEmpty().filter { it.packageName != packageName }
+            NuviaStore.reconcileActiveNotifications(this, current.mapTo(mutableSetOf()) { it.key })
+            current.forEach { sbn ->
+                if (!shouldPreserveOriginal(sbn)) {
                     val notification = sbn.notification ?: return@forEach
                     val appName = getAppName(sbn.packageName)
                     val title = notification.extras
