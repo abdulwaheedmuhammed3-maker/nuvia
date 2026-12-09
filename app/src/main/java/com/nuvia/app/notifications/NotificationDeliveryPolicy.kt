@@ -16,21 +16,18 @@ internal fun planNotificationDelivery(
     quietCopyReady: Boolean
 ): NotificationDeliveryPlan {
     val eligible = isManagedApp && !preserveOriginal
-    if (!eligible || !quietCopyReady) {
+    if (!eligible) {
         return NotificationDeliveryPlan(showIsland = false, canPostQuietCopy = false)
     }
 
+    // The Island has its own notification channel. A blocked quiet-copy channel must not
+    // suppress the Island; it only means the original app notification must remain in shade.
     val showIsland = islandEnabled
     return NotificationDeliveryPlan(
         showIsland = showIsland,
-        canPostQuietCopy = showIsland || replacementEnabled
+        canPostQuietCopy = quietCopyReady && (showIsland || replacementEnabled)
     )
 }
-
-internal fun shouldDismissIslandAfterReplacementFailure(
-    islandWasShown: Boolean,
-    replacementWasPosted: Boolean
-): Boolean = islandWasShown && !replacementWasPosted
 
 /** Clear a mirrored card for every source removal except the cancellation Nuvia performs itself. */
 internal fun shouldRemoveMirrorForSourceRemoval(

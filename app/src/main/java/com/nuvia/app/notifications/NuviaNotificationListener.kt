@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.graphics.drawable.toBitmap
 import android.os.Build
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
@@ -36,17 +37,12 @@ class NuviaNotificationListener : NotificationListenerService() {
         val preserveOriginal = shouldPreserveOriginal(sbn)
 
         val appName = getAppName(sbn.packageName)
-        val title = notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val bigText = notification.extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val regularText = notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val lines = notification.extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-            ?.joinToString(" · ") { it.toString() }.orEmpty()
-        val message = bigText.ifBlank { regularText.ifBlank { lines } }
-
-        if (title.isBlank() && message.isBlank()) return
+        val displayText = extractDisplayText(notification, appName)
+        val title = displayText.title
+        val message = displayText.message
 
         val hideContent = NuviaStore.isHideContentEnabled(this)
-        val visibleTitle = if (hideContent) "New notification" else title.ifBlank { appName }
+        val visibleTitle = if (hideContent) "New notification" else title
         val visibleMessage = if (hideContent) "Content hidden by Nuvia" else message
 
         if (!preserveOriginal) {
@@ -90,9 +86,10 @@ class NuviaNotificationListener : NotificationListenerService() {
         // shade copy have succeeded. Replacement-only mode remains independently available.
         if (deliveryPlan.shouldPostQuietCopy(islandShown)) {
             val replacementPosted = publishReplacement(sbn, appName, title, message)
-            if (shouldDismissIslandAfterReplacementFailure(islandShown, replacementPosted)) {
-                NuviaHyperIslandController.dismiss(this, sbn.key)
-                publishLauncherIslandEvent(event = "dismiss", key = sbn.key)
+            if (!replacementPosted && islandShown) {
+                // Keep the successful Island card visible. The original source alert remains
+                // active in Android's shade because Nuvia must never discard it without a copy.
+                android.util.Log.w(TAG, "Quiet shade copy failed for ${sbn.packageName}; keeping the source alert and Island card")
             }
         }
     }
@@ -114,6 +111,10 @@ class NuviaNotificationListener : NotificationListenerService() {
                 val sourceKey = mirrorTag.removePrefix("nuvia:")
                 NuviaStore.markNotificationInactive(this, sourceKey)
                 NuviaNotificationActions.forget(sourceKey)
+                val sourcePackage = sbn.notification.group
+                    ?.takeIf { it.startsWith(GROUP_KEY_PREFIX) }
+                    ?.removePrefix(GROUP_KEY_PREFIX)
+                if (!sourcePackage.isNullOrBlank()) refreshSourceGroupSummary(sourcePackage)
             }
             if (sbn.tag == null) {
                 if (sbn.id == NATIVE_PERMANENT_ID) {
@@ -136,6 +137,7 @@ class NuviaNotificationListener : NotificationListenerService() {
             NuviaHyperIslandController.dismiss(this, sbn.key)
             NuviaStore.markNotificationInactive(this, sbn.key)
             NuviaNotificationActions.forget(sbn.key)
+            refreshSourceGroupSummary(sbn.packageName)
             publishLauncherIslandEvent(event = "dismiss", key = sbn.key)
         }
     }
@@ -185,26 +187,70 @@ class NuviaNotificationListener : NotificationListenerService() {
                 }
             }
             NuviaStore.reconcileActiveNotifications(this, activeKeys)
+            active.asSequence()
+                .filter { it.packageName == packageName }
+                .mapNotNull { it.notification.group }
+                .filter { it.startsWith(GROUP_KEY_PREFIX) }
+                .map { it.removePrefix(GROUP_KEY_PREFIX) }
+                .distinct()
+                .forEach { refreshSourceGroupSummary(it) }
             sourceNotifications.forEach { sbn ->
                 if (!shouldPreserveOriginal(sbn)) {
                     val notification = sbn.notification ?: return@forEach
                     val appName = getAppName(sbn.packageName)
-                    val title = notification.extras
-                        ?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-                    val bigText = notification.extras
-                        ?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-                    val regularText = notification.extras
-                        ?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-                    val lines = notification.extras
-                        ?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-                        ?.joinToString(" · ") { it.toString() }.orEmpty()
-                    val message = bigText.ifBlank { regularText.ifBlank { lines } }
-                    if (title.isNotBlank() || message.isNotBlank()) {
-                        captureNotification(sbn, appName, title, message)
-                    }
+                    val displayText = extractDisplayText(notification, appName)
+                    captureNotification(sbn, appName, displayText.title, displayText.message)
                 }
             }
         }
+    }
+
+    private fun extractDisplayText(
+        notification: Notification,
+        appName: String
+    ): NotificationDisplayText {
+        val extras = notification.extras ?: Bundle.EMPTY
+        val conversationLines = extractMessagingLines(extras)
+        val expandedLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.map { it.toString() }
+            .orEmpty()
+            .filter { it.isNotBlank() }
+
+        return resolveNotificationDisplayText(
+            appName = appName,
+            titleCandidates = listOf(
+                extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
+            ),
+            messageCandidates = listOf(
+                conversationLines.takeLast(4).joinToString(" · ").ifBlank { null },
+                extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+                expandedLines.joinToString(" · ").ifBlank { null },
+                extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+                notification.tickerText?.toString()
+            )
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractMessagingLines(extras: Bundle): List<String> {
+        fun readMessages(key: String): List<String> =
+            extras.getParcelableArray(key).orEmpty().mapNotNull { parcelable ->
+                val message = parcelable as? Bundle ?: return@mapNotNull null
+                val text = message.getCharSequence("text")
+                    ?.toString()?.trim().orEmpty()
+                if (text.isBlank()) return@mapNotNull null
+                val sender = message.getCharSequence("sender")
+                    ?.toString()?.trim().orEmpty()
+                if (sender.isBlank()) text else "$sender: $text"
+            }
+
+        return (readMessages(Notification.EXTRA_HISTORIC_MESSAGES) +
+            readMessages(Notification.EXTRA_MESSAGES))
+            .takeLast(8)
     }
 
     private fun captureNotification(
@@ -266,6 +312,7 @@ class NuviaNotificationListener : NotificationListenerService() {
                 .setSmallIcon(R.drawable.ic_nuvia_stat)
                 .setLargeIcon(sourceAppLargeIcon)
                 .setSubText(appName)
+                .setGroup(sourceNotificationGroupKey(sbn.packageName))
                 .setContentTitle(visibleTitle)
                 .setContentText(visibleMessage)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(visibleMessage))
@@ -280,46 +327,47 @@ class NuviaNotificationListener : NotificationListenerService() {
                 .setSilent(true)
 
             original.actions?.take(3)?.forEach { action ->
-                // The source action icon resource belongs to the source app, not Nuvia.
-                // Reusing that integer as a Nuvia resource ID can throw during copy creation.
-                // Use Nuvia's own valid icon while preserving the original action intent.
-                val actionBuilder = NotificationCompat.Action.Builder(
-                    R.drawable.ic_nuvia_stat,
-                    action.title,
-                    action.actionIntent
-                )
+                // One app's unsupported action must not prevent its notification or Island card
+                // from being delivered. Skip only the action that cannot be safely mirrored.
+                runCatching {
+                    val actionBuilder = NotificationCompat.Action.Builder(
+                        R.drawable.ic_nuvia_stat,
+                        action.title,
+                        action.actionIntent
+                    )
 
-                // Android separates text RemoteInputs from data-only inputs used for
-                // attachments such as images. Copy both sets so reply actions retain them.
-                val remoteInputs = buildList {
-                    addAll(action.remoteInputs.orEmpty())
-                    addAll(action.dataOnlyRemoteInputs.orEmpty())
-                }.distinctBy { it.resultKey }
-                remoteInputs.forEach { input ->
-                    actionBuilder.addRemoteInput(input.toCompatRemoteInput())
-                }
-                actionBuilder.setAllowGeneratedReplies(action.allowGeneratedReplies)
-                if (Build.VERSION.SDK_INT >= 28) {
-                    val semanticAction = when (action.semanticAction) {
-                        Notification.Action.SEMANTIC_ACTION_REPLY -> NotificationCompat.Action.SEMANTIC_ACTION_REPLY
-                        Notification.Action.SEMANTIC_ACTION_MARK_AS_READ -> NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ
-                        Notification.Action.SEMANTIC_ACTION_MARK_AS_UNREAD -> NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_UNREAD
-                        Notification.Action.SEMANTIC_ACTION_DELETE -> NotificationCompat.Action.SEMANTIC_ACTION_DELETE
-                        Notification.Action.SEMANTIC_ACTION_ARCHIVE -> NotificationCompat.Action.SEMANTIC_ACTION_ARCHIVE
-                        Notification.Action.SEMANTIC_ACTION_MUTE -> NotificationCompat.Action.SEMANTIC_ACTION_MUTE
-                        Notification.Action.SEMANTIC_ACTION_UNMUTE -> NotificationCompat.Action.SEMANTIC_ACTION_UNMUTE
-                        Notification.Action.SEMANTIC_ACTION_THUMBS_UP -> NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_UP
-                        Notification.Action.SEMANTIC_ACTION_THUMBS_DOWN -> NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_DOWN
-                        Notification.Action.SEMANTIC_ACTION_CALL -> NotificationCompat.Action.SEMANTIC_ACTION_CALL
-                        Notification.Action.SEMANTIC_ACTION_PLAY -> NotificationCompat.Action.SEMANTIC_ACTION_PLAY
-                        Notification.Action.SEMANTIC_ACTION_PAUSE -> NotificationCompat.Action.SEMANTIC_ACTION_PAUSE
-                        Notification.Action.SEMANTIC_ACTION_STOP -> NotificationCompat.Action.SEMANTIC_ACTION_STOP
-                        else -> NotificationCompat.Action.SEMANTIC_ACTION_NONE
+                    val remoteInputs = buildList {
+                        addAll(action.remoteInputs.orEmpty())
+                        addAll(action.dataOnlyRemoteInputs.orEmpty())
+                    }.distinctBy { it.resultKey }
+                    remoteInputs.forEach { input ->
+                        actionBuilder.addRemoteInput(input.toCompatRemoteInput())
                     }
-                    actionBuilder.setSemanticAction(semanticAction)
+                    actionBuilder.setAllowGeneratedReplies(action.allowGeneratedReplies)
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        val semanticAction = when (action.semanticAction) {
+                            Notification.Action.SEMANTIC_ACTION_REPLY -> NotificationCompat.Action.SEMANTIC_ACTION_REPLY
+                            Notification.Action.SEMANTIC_ACTION_MARK_AS_READ -> NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ
+                            Notification.Action.SEMANTIC_ACTION_MARK_AS_UNREAD -> NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_UNREAD
+                            Notification.Action.SEMANTIC_ACTION_DELETE -> NotificationCompat.Action.SEMANTIC_ACTION_DELETE
+                            Notification.Action.SEMANTIC_ACTION_ARCHIVE -> NotificationCompat.Action.SEMANTIC_ACTION_ARCHIVE
+                            Notification.Action.SEMANTIC_ACTION_MUTE -> NotificationCompat.Action.SEMANTIC_ACTION_MUTE
+                            Notification.Action.SEMANTIC_ACTION_UNMUTE -> NotificationCompat.Action.SEMANTIC_ACTION_UNMUTE
+                            Notification.Action.SEMANTIC_ACTION_THUMBS_UP -> NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_UP
+                            Notification.Action.SEMANTIC_ACTION_THUMBS_DOWN -> NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_DOWN
+                            Notification.Action.SEMANTIC_ACTION_CALL -> NotificationCompat.Action.SEMANTIC_ACTION_CALL
+                            Notification.Action.SEMANTIC_ACTION_PLAY -> NotificationCompat.Action.SEMANTIC_ACTION_PLAY
+                            Notification.Action.SEMANTIC_ACTION_PAUSE -> NotificationCompat.Action.SEMANTIC_ACTION_PAUSE
+                            Notification.Action.SEMANTIC_ACTION_STOP -> NotificationCompat.Action.SEMANTIC_ACTION_STOP
+                            else -> NotificationCompat.Action.SEMANTIC_ACTION_NONE
+                        }
+                        actionBuilder.setSemanticAction(semanticAction)
+                    }
+                    actionBuilder.addExtras(action.extras)
+                    builder.addAction(actionBuilder.build())
+                }.onFailure { error ->
+                    android.util.Log.w(TAG, "Skipping unsupported action from ${sbn.packageName}", error)
                 }
-                actionBuilder.addExtras(action.extras)
-                builder.addAction(actionBuilder.build())
             }
 
             val replacementTag = "nuvia:${sbn.key}"
@@ -332,6 +380,13 @@ class NuviaNotificationListener : NotificationListenerService() {
                 .any { it.tag == replacementTag && it.id == sbn.id }
             if (!replacementIsActive) return false
 
+            // Each source package gets its own labelled group and app launcher icon.
+            val summaryPosted = refreshSourceGroupSummary(sbn.packageName, appName)
+            if (!summaryPosted) {
+                NotificationManagerCompat.from(this).cancel(replacementTag, sbn.id)
+                return false
+            }
+
             cancelNotification(sbn.key)
             true
         } catch (_: SecurityException) {
@@ -341,6 +396,81 @@ class NuviaNotificationListener : NotificationListenerService() {
         }
     }
 
+    /**
+     * Keep mirrored shade cards separated by originating package. Android will still
+     * attribute the publisher to Nuvia, but each group is labelled with the source app
+     * and uses that app's launcher icon as the large icon.
+     */
+    private fun refreshSourceGroupSummary(
+        sourcePackage: String,
+        sourceAppName: String? = null
+    ): Boolean {
+        return runCatching {
+            if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return@runCatching false
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) return@runCatching false
+
+            val groupKey = sourceNotificationGroupKey(sourcePackage)
+            val summaryTag = sourceNotificationSummaryTag(sourcePackage)
+            val summaryId = sourceNotificationSummaryId(sourcePackage)
+            val children = activeNotifications.orEmpty()
+                .filter {
+                    it.notification.group == groupKey &&
+                        it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+                }
+
+            if (children.isEmpty()) {
+                NotificationManagerCompat.from(this).cancel(summaryTag, summaryId)
+                return@runCatching true
+            }
+
+            val appName = sourceAppName ?: getAppName(sourcePackage)
+            val appIcon = runCatching {
+                packageManager.getApplicationIcon(sourcePackage).toBitmap(width = 96, height = 96)
+            }.getOrNull()
+            val newest = children.maxByOrNull { it.postTime } ?: children.first()
+            val countText = "${children.size} notification${if (children.size == 1) "" else "s"}"
+            val style = NotificationCompat.InboxStyle()
+                .setBigContentTitle(appName)
+                .setSummaryText(countText)
+
+            children.sortedByDescending { it.postTime }
+                .take(6)
+                .forEach { child ->
+                    val extras = child.notification.extras
+                    val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                    val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+                        .orEmpty()
+                        .ifBlank { extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty() }
+                    val line = listOf(title, text).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (line.isNotBlank()) style.addLine(line)
+                }
+
+            val summary = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_nuvia_stat)
+                .setLargeIcon(appIcon)
+                .setSubText(appName)
+                .setContentTitle(appName)
+                .setContentText(countText)
+                .setStyle(style)
+                .setGroup(groupKey)
+                .setGroupSummary(true)
+                .setNumber(children.size)
+                .setContentIntent(newest.notification.contentIntent)
+                .setWhen(newest.postTime)
+                .setShowWhen(true)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(false)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setSilent(true)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .build()
+
+            NotificationManagerCompat.from(this).notify(summaryTag, summaryId, summary)
+            activeNotifications.orEmpty().any { it.tag == summaryTag && it.id == summaryId }
+        }.getOrDefault(false)
+    }
     private fun AndroidRemoteInput.toCompatRemoteInput(): androidx.core.app.RemoteInput {
         val builder = androidx.core.app.RemoteInput.Builder(resultKey)
             .setLabel(label)
@@ -399,7 +529,9 @@ class NuviaNotificationListener : NotificationListenerService() {
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_MESSAGE = "message"
 
+        private const val TAG = "NuviaNotificationListener"
         private const val CHANNEL_ID = "nuvia_replacements_v2"
+        private const val GROUP_KEY_PREFIX = "nuvia-source:"
         private const val NATIVE_PERMANENT_ID = 9999
 
         fun canPostQuietCopies(context: Context): Boolean {

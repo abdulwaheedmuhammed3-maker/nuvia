@@ -36,8 +36,8 @@ class NotificationDeliveryPolicyTest {
     }
 
     @Test
-    fun islandModeRequiresReadyQuietCopyChannel() {
-        val blocked = planNotificationDelivery(
+    fun islandModeStillShowsWhenQuietCopyChannelIsUnavailable() {
+        val blockedQuietCopy = planNotificationDelivery(
             isManagedApp = true,
             islandEnabled = true,
             replacementEnabled = false,
@@ -45,8 +45,9 @@ class NotificationDeliveryPolicyTest {
             quietCopyReady = false
         )
 
-        assertFalse(blocked.showIsland)
-        assertFalse(blocked.canPostQuietCopy)
+        assertTrue(blockedQuietCopy.showIsland)
+        assertFalse(blockedQuietCopy.canPostQuietCopy)
+        assertFalse(blockedQuietCopy.shouldPostQuietCopy(islandWasShown = true))
 
         val ready = planNotificationDelivery(
             isManagedApp = true,
@@ -59,6 +60,20 @@ class NotificationDeliveryPolicyTest {
         assertTrue(ready.showIsland)
         assertTrue(ready.shouldPostQuietCopy(islandWasShown = true))
         assertFalse(ready.shouldPostQuietCopy(islandWasShown = false))
+    }
+
+    @Test
+    fun replacementOnlyModeStillNeedsAReadyQuietCopyChannel() {
+        val blockedQuietCopy = planNotificationDelivery(
+            isManagedApp = true,
+            islandEnabled = false,
+            replacementEnabled = true,
+            preserveOriginal = false,
+            quietCopyReady = false
+        )
+
+        assertFalse(blockedQuietCopy.showIsland)
+        assertFalse(blockedQuietCopy.canPostQuietCopy)
     }
 
     @Test
@@ -83,25 +98,5 @@ class NotificationDeliveryPolicyTest {
         assertTrue(shouldRemoveMirrorForSourceRemoval(-1, 1))
     }
 
-    @Test
-    fun failedQuietCopyRemovesTheIslandPreview() {
-        assertTrue(
-            shouldDismissIslandAfterReplacementFailure(
-                islandWasShown = true,
-                replacementWasPosted = false
-            )
-        )
-        assertFalse(
-            shouldDismissIslandAfterReplacementFailure(
-                islandWasShown = true,
-                replacementWasPosted = true
-            )
-        )
-        assertFalse(
-            shouldDismissIslandAfterReplacementFailure(
-                islandWasShown = false,
-                replacementWasPosted = false
-            )
-        )
-    }
+
 }

@@ -25,13 +25,18 @@ class NotificationPreservationPolicyTest {
         listOf(
             Notification.CATEGORY_CALL,
             Notification.CATEGORY_ALARM,
-            Notification.CATEGORY_SERVICE,
             Notification.CATEGORY_TRANSPORT,
             Notification.CATEGORY_NAVIGATION,
             Notification.CATEGORY_SYSTEM
         ).forEach { category ->
             assertTrue(shouldPreserveOriginalNotification(false, 0, category))
         }
+    }
+
+    @Test
+    fun allowsNonOngoingServiceCategoryNotifications() {
+        assertFalse(shouldPreserveOriginalNotification(false, 0, Notification.CATEGORY_SERVICE))
+        assertTrue(shouldPreserveOriginalNotification(false, Notification.FLAG_FOREGROUND_SERVICE, Notification.CATEGORY_SERVICE))
     }
 
     @Test

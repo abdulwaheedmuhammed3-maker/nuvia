@@ -2,7 +2,7 @@
 
 **Nuvia** is an early native Android notification companion built with Kotlin and Jetpack Compose. The first foundation includes a modern dark dashboard, a notification inbox, per-app selection, permission setup, an in-app Dynamic Island preview, a floating overlay preview, and a notification replacement service.
 
-> Project version: 0.1.13.
+> Project version: 0.1.14.
 
 Project status: GitHub Actions builds and tests the debug APK on pushes to main, and builds signed release APKs for version-matched published GitHub Releases. Device-level behaviour still needs verification on the target Android/HyperOS phone.
 
@@ -15,6 +15,12 @@ Project status: GitHub Actions builds and tests the debug APK on pushes to main,
 5. Sync the project, then run the `app` configuration on an Android 8.0+ device.
 
 The project targets Android 16 (API 36) and supports Android 8.0 (API 26) and later.
+
+## Per-app Android shade grouping (0.1.14)
+
+Nuvia's quiet mirror notifications now use a separate Android notification group for each source app. Each group summary uses the source app's name and launcher icon, and lists only that app's active mirrored alerts. This prevents unrelated mirrored apps from being auto-grouped into one mixed Nuvia summary.
+
+Android still attributes these mirror notifications to Nuvia as the technical posting application. Nuvia cannot change that publisher identity or replace the system shade on a non-privileged Android installation.
 
 ## Nuvia notification centre (0.1.13)
 

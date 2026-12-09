@@ -19,7 +19,6 @@ internal fun shouldPreserveOriginalNotification(
     return when (category) {
         Notification.CATEGORY_CALL,
         Notification.CATEGORY_ALARM,
-        Notification.CATEGORY_SERVICE,
         Notification.CATEGORY_TRANSPORT,
         Notification.CATEGORY_NAVIGATION,
         Notification.CATEGORY_SYSTEM -> true
