@@ -25,6 +25,7 @@ class NuviaNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         createMirrorChannel()
         NuviaHyperIslandController.refreshPermanent(this)
+        reconcileActiveNotifications()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -49,18 +50,7 @@ class NuviaNotificationListener : NotificationListenerService() {
         val visibleMessage = if (hideContent) "Content hidden by Nuvia" else message
 
         if (!preserveOriginal) {
-            NuviaStore.saveNotification(
-                this,
-                NotificationRecord(
-                    key = sbn.key,
-                    packageName = sbn.packageName,
-                    appName = appName,
-                    title = visibleTitle,
-                    message = visibleMessage,
-                    postedAt = sbn.postTime,
-                    hasActions = !notification.actions.isNullOrEmpty()
-                )
-            )
+            captureNotification(sbn, appName, title, message)
         }
 
         val isManagedApp = NuviaStore.isPackageManaged(this, sbn.packageName)
@@ -117,6 +107,13 @@ class NuviaNotificationListener : NotificationListenerService() {
 
         // Release native-island key mappings when Nuvia's own timed island notification expires.
         if (sbn.packageName == packageName) {
+            // A mirrored shade card is posted by Nuvia with the original source key in its tag.
+            // Dismissing that card should dismiss the matching item in Nuvia's own centre too.
+            if (sbn.tag?.startsWith("nuvia:") == true) {
+                val sourceKey = sbn.tag.removePrefix("nuvia:")
+                NuviaStore.markNotificationInactive(this, sourceKey)
+                NuviaNotificationActions.forget(sourceKey)
+            }
             if (sbn.tag == null) {
                 if (sbn.id == NATIVE_PERMANENT_ID) {
                     // The native idle island is configured with a bounded system timeout.
@@ -136,6 +133,8 @@ class NuviaNotificationListener : NotificationListenerService() {
         if (shouldRemoveMirrorForSourceRemoval(reason, REASON_LISTENER_CANCEL)) {
             NotificationManagerCompat.from(this).cancel("nuvia:${sbn.key}", sbn.id)
             NuviaHyperIslandController.dismiss(this, sbn.key)
+            NuviaStore.markNotificationInactive(this, sbn.key)
+            NuviaNotificationActions.forget(sbn.key)
             publishLauncherIslandEvent(event = "dismiss", key = sbn.key)
         }
     }
@@ -165,6 +164,58 @@ class NuviaNotificationListener : NotificationListenerService() {
             }
             sendBroadcast(intent)
         }
+    }
+
+    /**
+     * Reconcile notifications that were already active when Android reconnects the listener.
+     * This prevents Nuvia's centre from appearing empty after the OS recreates the listener.
+     */
+    private fun reconcileActiveNotifications() {
+        runCatching {
+            activeNotifications.orEmpty().forEach { sbn ->
+                if (sbn.packageName != packageName && !shouldPreserveOriginal(sbn)) {
+                    val notification = sbn.notification ?: return@forEach
+                    val appName = getAppName(sbn.packageName)
+                    val title = notification.extras
+                        ?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                    val bigText = notification.extras
+                        ?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+                    val regularText = notification.extras
+                        ?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                    val lines = notification.extras
+                        ?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                        ?.joinToString(" · ") { it.toString() }.orEmpty()
+                    val message = bigText.ifBlank { regularText.ifBlank { lines } }
+                    if (title.isNotBlank() || message.isNotBlank()) {
+                        captureNotification(sbn, appName, title, message)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun captureNotification(
+        sbn: StatusBarNotification,
+        appName: String,
+        title: String,
+        message: String
+    ) {
+        if (title.isBlank() && message.isBlank()) return
+        val hideContent = NuviaStore.isHideContentEnabled(this)
+        NuviaNotificationActions.remember(sbn.key, sbn.notification.contentIntent)
+        NuviaStore.saveNotification(
+            this,
+            NotificationRecord(
+                key = sbn.key,
+                packageName = sbn.packageName,
+                appName = appName,
+                title = if (hideContent) "New notification" else title.ifBlank { appName },
+                message = if (hideContent) "Content hidden by Nuvia" else message,
+                postedAt = sbn.postTime,
+                hasActions = !sbn.notification.actions.isNullOrEmpty(),
+                isActive = true
+            )
+        )
     }
 
     private fun shouldPreserveOriginal(sbn: StatusBarNotification): Boolean =
