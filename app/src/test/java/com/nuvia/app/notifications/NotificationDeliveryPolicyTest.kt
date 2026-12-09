@@ -99,4 +99,13 @@ class NotificationDeliveryPolicyTest {
     }
 
 
+
+    @Test
+    fun quietCopyChannelAcceptsOnlyLowOrMinimumImportance() {
+        assertTrue(isQuietCopyChannelImportanceSafe(2, lowImportance = 2, minImportance = 1))
+        assertTrue(isQuietCopyChannelImportanceSafe(1, lowImportance = 2, minImportance = 1))
+        assertFalse(isQuietCopyChannelImportanceSafe(3, lowImportance = 2, minImportance = 1))
+        assertFalse(isQuietCopyChannelImportanceSafe(4, lowImportance = 2, minImportance = 1))
+    }
+
 }
