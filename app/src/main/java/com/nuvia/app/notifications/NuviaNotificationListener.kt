@@ -542,8 +542,11 @@ class NuviaNotificationListener : NotificationListenerService() {
             val channel = context.getSystemService(NotificationManager::class.java)
                 .getNotificationChannel(CHANNEL_ID) ?: return false
             // Only a low/min-importance channel is safe to replace the source pop-up.
-            return channel.importance == NotificationManager.IMPORTANCE_LOW ||
-                channel.importance == NotificationManager.IMPORTANCE_MIN
+            return isQuietCopyChannelImportanceSafe(
+                importance = channel.importance,
+                lowImportance = NotificationManager.IMPORTANCE_LOW,
+                minImportance = NotificationManager.IMPORTANCE_MIN
+            )
         }
     }
 }
