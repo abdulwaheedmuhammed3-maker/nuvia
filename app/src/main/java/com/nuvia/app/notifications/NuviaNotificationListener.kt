@@ -371,22 +371,30 @@ class NuviaNotificationListener : NotificationListenerService() {
             }
 
             val replacementTag = "nuvia:${sbn.key}"
+            // notify() is the authoritative post operation. Do not query
+            // NotificationManager.activeNotifications here: that API is restricted and
+            // can fail for an ordinary app, even though this service is a listener.
             NotificationManagerCompat.from(this).notify(replacementTag, sbn.id, builder.build())
 
-            // NotificationManager.notify() has no result. Confirm the quiet copy is active
-            // before dismissing the source, so blocked channels cannot silently lose an alert.
-            val replacementIsActive = getSystemService(NotificationManager::class.java)
-                .activeNotifications
-                .any { it.tag == replacementTag && it.id == sbn.id }
-            if (!replacementIsActive) return false
-
-            // Each source package gets its own labelled group and app launcher icon.
-            val summaryPosted = refreshSourceGroupSummary(sbn.packageName, appName)
+            // The listener's activeNotifications snapshot may lag behind notify(). Supply
+            // the just-posted child explicitly so the per-app summary can be posted now.
+            val summaryPosted = refreshSourceGroupSummary(
+                sourcePackage = sbn.packageName,
+                sourceAppName = appName,
+                latestTitle = visibleTitle,
+                latestMessage = visibleMessage,
+                latestContentIntent = original.contentIntent,
+                latestPostTime = sbn.postTime,
+                latestChildTag = replacementTag
+            )
             if (!summaryPosted) {
                 NotificationManagerCompat.from(this).cancel(replacementTag, sbn.id)
                 return false
             }
 
+            // Both Nuvia notifications have been submitted successfully. Now dismiss the
+            // original source card so the user sees only the Nuvia Island plus the quiet
+            // shade copy. Never wait for a later activeNotifications snapshot to do this.
             cancelNotification(sbn.key)
             true
         } catch (_: SecurityException) {
@@ -403,7 +411,12 @@ class NuviaNotificationListener : NotificationListenerService() {
      */
     private fun refreshSourceGroupSummary(
         sourcePackage: String,
-        sourceAppName: String? = null
+        sourceAppName: String? = null,
+        latestTitle: String? = null,
+        latestMessage: String? = null,
+        latestContentIntent: android.app.PendingIntent? = null,
+        latestPostTime: Long? = null,
+        latestChildTag: String? = null
     ): Boolean {
         return runCatching {
             if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return@runCatching false
@@ -419,8 +432,13 @@ class NuviaNotificationListener : NotificationListenerService() {
                     it.notification.group == groupKey &&
                         it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
                 }
+            val latestIsAlreadyActive = latestChildTag != null &&
+                children.any { it.tag == latestChildTag }
+            val includeLatest = (!latestTitle.isNullOrBlank() || !latestMessage.isNullOrBlank()) &&
+                !latestIsAlreadyActive
+            val childCount = children.size + if (includeLatest) 1 else 0
 
-            if (children.isEmpty()) {
+            if (childCount == 0) {
                 NotificationManagerCompat.from(this).cancel(summaryTag, summaryId)
                 return@runCatching true
             }
@@ -429,14 +447,33 @@ class NuviaNotificationListener : NotificationListenerService() {
             val appIcon = runCatching {
                 packageManager.getApplicationIcon(sourcePackage).toBitmap(width = 96, height = 96)
             }.getOrNull()
-            val newest = children.maxByOrNull { it.postTime } ?: children.first()
-            val countText = "${children.size} notification${if (children.size == 1) "" else "s"}"
+            val newestChild = children.maxByOrNull { it.postTime }
+            val latestIsNewest = includeLatest && latestPostTime != null &&
+                (newestChild == null || latestPostTime >= newestChild.postTime)
+            val newestContentIntent = if (latestIsNewest) {
+                latestContentIntent
+            } else {
+                newestChild?.notification?.contentIntent ?: latestContentIntent
+            }
+            val newestTime = maxOf(newestChild?.postTime ?: 0L, latestPostTime ?: 0L)
+                .takeIf { it > 0L } ?: System.currentTimeMillis()
+            val countText = "${childCount} notification${if (childCount == 1) "" else "s"}"
             val style = NotificationCompat.InboxStyle()
                 .setBigContentTitle(appName)
                 .setSummaryText(countText)
 
+            // Include the just-posted item even if Android has not refreshed the listener's
+            // activeNotifications snapshot yet.
+            if (includeLatest) {
+                val line = listOf(latestTitle, latestMessage)
+                    .filterNotNull()
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                if (line.isNotBlank()) style.addLine(line)
+            }
+
             children.sortedByDescending { it.postTime }
-                .take(6)
+                .take(if (includeLatest) 5 else 6)
                 .forEach { child ->
                     val extras = child.notification.extras
                     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
@@ -447,7 +484,7 @@ class NuviaNotificationListener : NotificationListenerService() {
                     if (line.isNotBlank()) style.addLine(line)
                 }
 
-            val summary = NotificationCompat.Builder(this, CHANNEL_ID)
+            val summaryBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_nuvia_stat)
                 .setLargeIcon(appIcon)
                 .setSubText(appName)
@@ -456,19 +493,20 @@ class NuviaNotificationListener : NotificationListenerService() {
                 .setStyle(style)
                 .setGroup(groupKey)
                 .setGroupSummary(true)
-                .setNumber(children.size)
-                .setContentIntent(newest.notification.contentIntent)
-                .setWhen(newest.postTime)
+                .setNumber(childCount)
+                .setWhen(newestTime)
                 .setShowWhen(true)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(false)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setSilent(true)
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-                .build()
+            newestContentIntent?.let(summaryBuilder::setContentIntent)
 
-            NotificationManagerCompat.from(this).notify(summaryTag, summaryId, summary)
-            activeNotifications.orEmpty().any { it.tag == summaryTag && it.id == summaryId }
+            NotificationManagerCompat.from(this).notify(summaryTag, summaryId, summaryBuilder.build())
+            // notify() has no synchronous acknowledgement; the call above returning without
+            // SecurityException means the summary submission succeeded.
+            true
         }.getOrDefault(false)
     }
     private fun AndroidRemoteInput.toCompatRemoteInput(): androidx.core.app.RemoteInput {
