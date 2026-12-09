@@ -41,3 +41,9 @@ internal fun isQuietCopyChannelImportanceSafe(
     lowImportance: Int,
     minImportance: Int
 ): Boolean = importance == lowImportance || importance == minImportance
+
+/** Never dismiss the source alert unless both Nuvia notification submissions succeeded. */
+internal fun shouldCancelSourceNotification(
+    mirrorPostSucceeded: Boolean,
+    appSummaryPostSucceeded: Boolean
+): Boolean = mirrorPostSucceeded && appSummaryPostSucceeded
