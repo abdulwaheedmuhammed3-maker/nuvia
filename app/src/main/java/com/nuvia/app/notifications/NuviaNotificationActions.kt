@@ -26,6 +26,10 @@ object NuviaNotificationActions {
         contentIntents.remove(key)
     }
 
+    fun clear() {
+        contentIntents.clear()
+    }
+
     fun open(context: Context, record: NotificationRecord) {
         val openedOriginal = runCatching {
             contentIntents[record.key]?.send()
