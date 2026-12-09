@@ -239,10 +239,10 @@ class NuviaNotificationListener : NotificationListenerService() {
         fun readMessages(key: String): List<String> =
             extras.getParcelableArray(key).orEmpty().mapNotNull { parcelable ->
                 val message = parcelable as? Bundle ?: return@mapNotNull null
-                val text = message.getCharSequence(Notification.MessagingStyle.Message.KEY_TEXT)
+                val text = message.getCharSequence("text")
                     ?.toString()?.trim().orEmpty()
                 if (text.isBlank()) return@mapNotNull null
-                val sender = message.getCharSequence(Notification.MessagingStyle.Message.KEY_SENDER)
+                val sender = message.getCharSequence("sender")
                     ?.toString()?.trim().orEmpty()
                 if (sender.isBlank()) text else "$sender: $text"
             }
