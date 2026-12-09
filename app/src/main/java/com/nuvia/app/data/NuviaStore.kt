@@ -47,6 +47,7 @@ object NuviaStore {
                 put("message", item.message)
                 put("postedAt", item.postedAt)
                 put("hasActions", item.hasActions)
+                put("isActive", item.isActive)
             })
         }
         prefs(context).edit { putString(RECORDS, json.toString()) }
@@ -67,7 +68,8 @@ object NuviaStore {
                             title = item.optString("title"),
                             message = item.optString("message"),
                             postedAt = item.optLong("postedAt"),
-                            hasActions = item.optBoolean("hasActions")
+                            hasActions = item.optBoolean("hasActions"),
+                            isActive = item.optBoolean("isActive", true)
                         )
                     )
                 }
@@ -75,6 +77,14 @@ object NuviaStore {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    fun markNotificationInactive(context: Context, key: String) {
+        val current = getNotifications(context)
+        val updated = current.map { record ->
+            if (record.key == key) record.copy(isActive = false) else record
+        }
+        if (updated != current) persistNotifications(context, updated)
     }
 
     fun clearNotifications(context: Context) {
