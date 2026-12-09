@@ -1,6 +1,7 @@
 package com.nuvia.app
 
 import android.Manifest
+import android.graphics.Bitmap
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +62,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Divider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -76,6 +80,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -86,8 +91,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -95,11 +102,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import com.nuvia.app.data.NotificationRecord
 import com.nuvia.app.data.NuviaStore
 import com.nuvia.app.notifications.NuviaHyperIslandController
+import com.nuvia.app.notifications.NuviaNotificationActions
 import com.nuvia.app.notifications.NuviaNotificationListener
 import com.nuvia.app.updates.InstallerResult
 import com.nuvia.app.updates.NuviaRelease
@@ -148,7 +158,7 @@ private fun NuviaTheme(content: @Composable () -> Unit) {
 }
 
 private enum class Destination(val label: String) {
-    HOME("Home"), INBOX("Inbox"), APPS("Apps"), SETTINGS("Settings")
+    HOME("Home"), INBOX("Notifications"), APPS("Apps"), SETTINGS("Settings")
 }
 
 @Composable
@@ -503,36 +513,122 @@ private fun SetupStep(number: String, title: String, status: String, complete: B
 @Composable
 private fun InboxScreen(notifications: List<NotificationRecord>) {
     val context = LocalContext.current
+    fun clearAllNotifications() {
+        NuviaStore.clearNotifications(context)
+        NuviaNotificationActions.clear()
+    }
+    var selectedPackage by rememberSaveable { mutableStateOf("") }
+    val appFilters = remember(notifications) {
+        listOf("" to "All apps") + notifications
+            .distinctBy { it.packageName }
+            .map { it.packageName to it.appName }
+            .sortedBy { it.second.lowercase(Locale.getDefault()) }
+    }
+    val filtered = notifications.filter {
+        selectedPackage.isBlank() || it.packageName == selectedPackage
+    }
+    val active = filtered.filter { it.isActive }.sortedByDescending { it.postedAt }
+    val earlier = filtered.filterNot { it.isActive }.sortedByDescending { it.postedAt }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Midnight).padding(horizontal = 20.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 18.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { BrandHeader("YOUR PERSONAL NOTIFICATION SPACE") }
+        item { BrandHeader("NUVIA NOTIFICATION CENTRE") }
         item {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Inbox", fontSize = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
-                    Text("Everything important, gathered in one place.", color = Muted, fontSize = 12.sp)
+                    Text("Notifications", fontSize = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
+                    Text("Your apps, their alerts, all in one place.", color = Muted, fontSize = 12.sp)
                 }
-                Text("${notifications.size} saved", color = Violet, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("${active.size} active", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${notifications.size} total", color = Muted, fontSize = 9.sp)
+                }
             }
         }
-        if (notifications.isEmpty()) {
-            item { EmptyState(Icons.Rounded.Inbox, "Nothing here yet", "New notifications will appear here after you grant Nuvia notification access.") }
-        } else {
+        if (appFilters.size > 1) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("LATEST", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { NuviaStore.clearNotifications(context) }) {
-                        Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Clear", color = Muted, fontSize = 11.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(appFilters, key = { it.first }) { filter ->
+                        FilterChip(
+                            selected = selectedPackage == filter.first,
+                            onClick = { selectedPackage = filter.first },
+                            label = { Text(filter.second, maxLines = 1) }
+                        )
                     }
                 }
             }
-            items(notifications, key = { it.key }) { record -> NotificationRow(record, expanded = true) }
+        }
+        if (notifications.isEmpty()) {
+            item {
+                EmptyState(
+                    Icons.Rounded.Inbox,
+                    "Your notification centre is ready",
+                    "Grant Nuvia notification access and choose the apps you want it to manage. New alerts will appear here with their original app icons."
+                )
+            }
+        } else if (filtered.isEmpty()) {
+            item {
+                EmptyState(
+                    Icons.Rounded.Search,
+                    "No notifications for this app",
+                    "Choose another app filter to see its notifications."
+                )
+            }
+        } else {
+            if (active.isNotEmpty()) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("ACTIVE NOW", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { clearAllNotifications() }) {
+                            Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Clear all", color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+                items(active, key = { it.key }) { record ->
+                    NotificationRow(
+                        record = record,
+                        expanded = true,
+                        onClick = { NuviaNotificationActions.open(context, record) }
+                    )
+                }
+            }
+            if (earlier.isNotEmpty()) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("EARLIER", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+                        if (active.isEmpty()) {
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { clearAllNotifications() }) {
+                                Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Clear all", color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                items(earlier, key = { it.key }) { record ->
+                    NotificationRow(
+                        record = record,
+                        expanded = true,
+                        onClick = { NuviaNotificationActions.open(context, record) }
+                    )
+                }
+            }
+        }
+        item {
+            Text(
+                "Tap a notification to open its original app. Android keeps control of the system shade; this is Nuvia's own notification centre.",
+                color = Muted.copy(alpha = 0.78f),
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }
@@ -572,7 +668,7 @@ private fun AppsScreen() {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Your apps", fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
-                Text("Choose which apps Nuvia manages. With the island on, their alerts appear in the island and are kept quietly in your shade.", color = Muted, fontSize = 12.sp)
+                Text("Choose the apps Nuvia manages. Their alerts appear in Nuvia's notification centre with their original app icons, and can also use the floating island.", color = Muted, fontSize = 12.sp)
             }
         }
         item {
@@ -641,12 +737,7 @@ private fun AppSelectionRow(app: LaunchableApp, checked: Boolean, onCheckedChang
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(39.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF2C3351), Color(0xFF1B2436)))),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(app.label.take(1).uppercase(), color = Violet, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        }
+        AppIcon(packageName = app.packageName, size = 39.dp)
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(app.label, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -810,7 +901,7 @@ private fun SettingsScreen(
             SettingSwitch(
                 icon = Icons.Rounded.Waves,
                 title = "Floating island",
-                description = "Show one pop-up in island mode. Selected apps are automatically mirrored quietly to the notification shade, not shown twice.",
+                description = "Show one pop-up in island mode. Selected app alerts are captured in Nuvia's notification centre and mirrored quietly to Android's shade to avoid a second pop-up.",
                 checked = islandEnabled,
                 enabled = true,
                 onCheckedChange = {
@@ -866,9 +957,9 @@ private fun SettingsScreen(
                 icon = Icons.Rounded.Waves,
                 title = "Quiet original notifications",
                 description = if (islandEnabled) {
-                    "Automatic in island mode: selected apps are replaced by silent shade copies, leaving the island as the only pop-up."
+                    "Automatic in island mode: the island handles the pop-up while a silent copy remains in Android's shade. The full notification list is in Nuvia's Notifications tab."
                 } else {
-                    "When island mode is off, replace selected apps' original alerts with quiet copies in the notification shade."
+                    "When island mode is off, selected apps' original alerts are replaced with quiet Android shade copies; Nuvia keeps the source app identity in its own notification centre."
                 },
                 checked = islandEnabled || replacement,
                 enabled = listenerEnabled && canPostQuietCopy && selectedApps > 0 && !islandEnabled,
@@ -1003,7 +1094,7 @@ private fun SettingsScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Nuvia for Android", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Early build · Version 0.1.11", color = Muted, fontSize = 10.sp)
+                    Text("Early build · Version 0.1.13", color = Muted, fontSize = 10.sp)
                 }
                 Text("BETA", color = Teal, fontSize = 9.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
             }
@@ -1078,22 +1169,22 @@ private fun SettingSwitch(
 }
 
 @Composable
-private fun NotificationRow(record: NotificationRecord, expanded: Boolean = false) {
+private fun NotificationRow(
+    record: NotificationRecord,
+    expanded: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(17.dp))
             .background(SurfaceOne)
             .border(1.dp, Line.copy(alpha = 0.8f), RoundedCornerShape(17.dp))
+            .then(if (onClick != null) Modifier.clickable { onClick.invoke() } else Modifier)
             .padding(13.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Box(
-            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF353154), Color(0xFF1E2B40)))),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(record.appName.take(1).uppercase(), color = Violet, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
+        AppIcon(packageName = record.packageName, size = 42.dp)
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1104,12 +1195,45 @@ private fun NotificationRow(record: NotificationRecord, expanded: Boolean = fals
             if (record.message.isNotBlank()) {
                 Text(record.message, color = Muted, fontSize = 11.sp, maxLines = if (expanded) 4 else 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
             }
-            if (record.hasActions) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(Icons.Rounded.Forum, null, tint = Teal, modifier = Modifier.size(12.dp))
-                    Text("Source app included action buttons", color = Teal, fontSize = 9.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (record.isActive) Teal else Muted))
+                Text(if (record.isActive) "Active" else "Earlier", color = if (record.isActive) Teal else Muted, fontSize = 9.sp)
+                if (record.hasActions) {
+                    Text("·", color = Muted, fontSize = 9.sp)
+                    Text("Original notification has actions", color = Muted, fontSize = 9.sp)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(packageName: String, size: Dp = 40.dp) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = packageName) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.packageManager.getApplicationIcon(packageName).toBitmap(width = 96, height = 96)
+            }.getOrNull()
+        }
+    }
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SurfaceTwo)
+            .border(1.dp, Line, RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap!!.asImageBitmap(),
+                contentDescription = "$packageName app icon",
+                modifier = Modifier.fillMaxSize().padding(4.dp),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Text(packageName.substringAfterLast('.').take(1).uppercase(), color = Violet, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
