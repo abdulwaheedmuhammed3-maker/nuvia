@@ -29,11 +29,6 @@ internal fun planNotificationDelivery(
     )
 }
 
-internal fun shouldDismissIslandAfterReplacementFailure(
-    islandWasShown: Boolean,
-    replacementWasPosted: Boolean
-): Boolean = islandWasShown && !replacementWasPosted
-
 /** Clear a mirrored card for every source removal except the cancellation Nuvia performs itself. */
 internal fun shouldRemoveMirrorForSourceRemoval(
     removalReason: Int,
