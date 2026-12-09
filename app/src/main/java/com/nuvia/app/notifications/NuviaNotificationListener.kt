@@ -499,7 +499,7 @@ class NuviaNotificationListener : NotificationListenerService() {
         if (existing == null) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Nuvia quiet copies",
+                "Nuvia quiet notification copies",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Quiet copies retained in the notification shade while Nuvia's island handles pop-up alerts"
@@ -530,7 +530,7 @@ class NuviaNotificationListener : NotificationListenerService() {
         private const val EXTRA_MESSAGE = "message"
 
         private const val TAG = "NuviaNotificationListener"
-        private const val CHANNEL_ID = "nuvia_replacements_v2"
+        private const val CHANNEL_ID = "nuvia_replacements_v3"
         private const val GROUP_KEY_PREFIX = "nuvia-source:"
         private const val NATIVE_PERMANENT_ID = 9999
 
