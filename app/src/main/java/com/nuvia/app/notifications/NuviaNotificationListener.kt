@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.graphics.drawable.toBitmap
 import android.os.Build
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
@@ -36,17 +37,12 @@ class NuviaNotificationListener : NotificationListenerService() {
         val preserveOriginal = shouldPreserveOriginal(sbn)
 
         val appName = getAppName(sbn.packageName)
-        val title = notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val bigText = notification.extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val regularText = notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val lines = notification.extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-            ?.joinToString(" · ") { it.toString() }.orEmpty()
-        val message = bigText.ifBlank { regularText.ifBlank { lines } }
-
-        if (title.isBlank() && message.isBlank()) return
+        val displayText = extractDisplayText(notification, appName)
+        val title = displayText.title
+        val message = displayText.message
 
         val hideContent = NuviaStore.isHideContentEnabled(this)
-        val visibleTitle = if (hideContent) "New notification" else title.ifBlank { appName }
+        val visibleTitle = if (hideContent) "New notification" else title
         val visibleMessage = if (hideContent) "Content hidden by Nuvia" else message
 
         if (!preserveOriginal) {
@@ -201,22 +197,59 @@ class NuviaNotificationListener : NotificationListenerService() {
                 if (!shouldPreserveOriginal(sbn)) {
                     val notification = sbn.notification ?: return@forEach
                     val appName = getAppName(sbn.packageName)
-                    val title = notification.extras
-                        ?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-                    val bigText = notification.extras
-                        ?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-                    val regularText = notification.extras
-                        ?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-                    val lines = notification.extras
-                        ?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-                        ?.joinToString(" · ") { it.toString() }.orEmpty()
-                    val message = bigText.ifBlank { regularText.ifBlank { lines } }
-                    if (title.isNotBlank() || message.isNotBlank()) {
-                        captureNotification(sbn, appName, title, message)
-                    }
+                    val displayText = extractDisplayText(notification, appName)
+                    captureNotification(sbn, appName, displayText.title, displayText.message)
                 }
             }
         }
+    }
+
+    private fun extractDisplayText(
+        notification: Notification,
+        appName: String
+    ): NotificationDisplayText {
+        val extras = notification.extras ?: Bundle.EMPTY
+        val conversationLines = extractMessagingLines(extras)
+        val expandedLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.map { it.toString() }
+            .orEmpty()
+            .filter { it.isNotBlank() }
+
+        return resolveNotificationDisplayText(
+            appName = appName,
+            titleCandidates = listOf(
+                extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
+            ),
+            messageCandidates = listOf(
+                conversationLines.takeLast(4).joinToString(" · ").ifBlank { null },
+                extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+                expandedLines.joinToString(" · ").ifBlank { null },
+                extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+                notification.tickerText?.toString()
+            )
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractMessagingLines(extras: Bundle): List<String> {
+        fun readMessages(key: String): List<String> =
+            extras.getParcelableArray(key).orEmpty().mapNotNull { parcelable ->
+                val message = parcelable as? Bundle ?: return@mapNotNull null
+                val text = message.getCharSequence(Notification.MessagingStyle.Message.KEY_TEXT)
+                    ?.toString()?.trim().orEmpty()
+                if (text.isBlank()) return@mapNotNull null
+                val sender = message.getCharSequence(Notification.MessagingStyle.Message.KEY_SENDER)
+                    ?.toString()?.trim().orEmpty()
+                if (sender.isBlank()) text else "$sender: $text"
+            }
+
+        return (readMessages(Notification.EXTRA_HISTORIC_MESSAGES) +
+            readMessages(Notification.EXTRA_MESSAGES))
+            .takeLast(8)
     }
 
     private fun captureNotification(
