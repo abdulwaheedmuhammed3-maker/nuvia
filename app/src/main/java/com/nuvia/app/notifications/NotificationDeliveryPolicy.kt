@@ -34,3 +34,10 @@ internal fun shouldRemoveMirrorForSourceRemoval(
     removalReason: Int,
     listenerCancelReason: Int
 ): Boolean = removalReason != listenerCancelReason
+
+/** Only low/min channels are safe for mirroring without another heads-up banner. */
+internal fun isQuietCopyChannelImportanceSafe(
+    importance: Int,
+    lowImportance: Int,
+    minImportance: Int
+): Boolean = importance == lowImportance || importance == minImportance
