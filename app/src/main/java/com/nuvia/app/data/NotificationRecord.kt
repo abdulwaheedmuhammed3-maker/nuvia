@@ -7,5 +7,6 @@ data class NotificationRecord(
     val title: String,
     val message: String,
     val postedAt: Long,
-    val hasActions: Boolean
+    val hasActions: Boolean,
+    val isActive: Boolean = true
 )
