@@ -173,9 +173,19 @@ class NuviaNotificationListener : NotificationListenerService() {
      */
     private fun reconcileActiveNotifications() {
         runCatching {
-            val current = activeNotifications.orEmpty().filter { it.packageName != packageName }
-            NuviaStore.reconcileActiveNotifications(this, current.mapTo(mutableSetOf()) { it.key })
-            current.forEach { sbn ->
+            val active = activeNotifications.orEmpty()
+            val sourceNotifications = active.filter { it.packageName != packageName }
+            // A replaced source alert is represented by a quiet Nuvia-owned shade card.
+            // Count that card's embedded source key as active during reconnect reconciliation.
+            val activeKeys = active.mapNotNullTo(mutableSetOf()) { sbn ->
+                when {
+                    sbn.packageName != packageName -> sbn.key
+                    sbn.tag?.startsWith("nuvia:") == true -> sbn.tag.removePrefix("nuvia:")
+                    else -> null
+                }
+            }
+            NuviaStore.reconcileActiveNotifications(this, activeKeys)
+            sourceNotifications.forEach { sbn ->
                 if (!shouldPreserveOriginal(sbn)) {
                     val notification = sbn.notification ?: return@forEach
                     val appName = getAppName(sbn.packageName)
