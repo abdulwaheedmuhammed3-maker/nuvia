@@ -86,9 +86,10 @@ class NuviaNotificationListener : NotificationListenerService() {
         // shade copy have succeeded. Replacement-only mode remains independently available.
         if (deliveryPlan.shouldPostQuietCopy(islandShown)) {
             val replacementPosted = publishReplacement(sbn, appName, title, message)
-            if (shouldDismissIslandAfterReplacementFailure(islandShown, replacementPosted)) {
-                NuviaHyperIslandController.dismiss(this, sbn.key)
-                publishLauncherIslandEvent(event = "dismiss", key = sbn.key)
+            if (!replacementPosted && islandShown) {
+                // Keep the successful Island card visible. The original source alert remains
+                // active in Android's shade because Nuvia must never discard it without a copy.
+                android.util.Log.w(TAG, "Quiet shade copy failed for ${sbn.packageName}; keeping the source alert and Island card")
             }
         }
     }
