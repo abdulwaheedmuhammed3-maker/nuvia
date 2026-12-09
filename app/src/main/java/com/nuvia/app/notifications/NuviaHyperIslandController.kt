@@ -48,6 +48,7 @@ import java.util.concurrent.ConcurrentHashMap
 object NuviaHyperIslandController {
     private const val CHANNEL_ID = "nuvia_hyper_island_v1"
     private const val PERMANENT_ID = 9999
+    private const val TAG = "NuviaHyperIsland"
     private const val EXTRA_NATIVE_ISLAND_CARD = "com.nuvia.app.extra.NATIVE_ISLAND_CARD"
     private val activeIds = ConcurrentHashMap<String, Int>()
     private val activeKeysById = ConcurrentHashMap<Int, String>()
@@ -156,7 +157,7 @@ object NuviaHyperIslandController {
 
         if (isNativeReady(app)) {
             IslandOverlayController.hide()
-            return postNativeNotification(
+            val nativePosted = postNativeNotification(
                 context = app,
                 key = sbn.key,
                 packageName = sbn.packageName,
@@ -165,7 +166,15 @@ object NuviaHyperIslandController {
                 message = message,
                 contentIntent = sbn.notification.contentIntent
             )
-        } else if (Settings.canDrawOverlays(app)) {
+            if (nativePosted) return true
+
+            // Xiaomi can reject an individual notification payload even when native
+            // HyperIsland support is enabled. Do not silently fall back to the generic
+            // system banner; try Nuvia's own island capsule for this notification.
+            android.util.Log.w(TAG, "Native HyperIsland rejected a notification from ${sbn.packageName}; trying overlay fallback")
+        }
+
+        if (Settings.canDrawOverlays(app)) {
             val icon = runCatching { app.packageManager.getApplicationIcon(sbn.packageName) }.getOrNull()
             return IslandOverlayController.showNotification(
                 context = app,
