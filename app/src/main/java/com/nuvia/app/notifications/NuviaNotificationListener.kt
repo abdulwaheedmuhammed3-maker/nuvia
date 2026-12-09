@@ -326,46 +326,47 @@ class NuviaNotificationListener : NotificationListenerService() {
                 .setSilent(true)
 
             original.actions?.take(3)?.forEach { action ->
-                // The source action icon resource belongs to the source app, not Nuvia.
-                // Reusing that integer as a Nuvia resource ID can throw during copy creation.
-                // Use Nuvia's own valid icon while preserving the original action intent.
-                val actionBuilder = NotificationCompat.Action.Builder(
-                    R.drawable.ic_nuvia_stat,
-                    action.title,
-                    action.actionIntent
-                )
+                // One app's unsupported action must not prevent its notification or Island card
+                // from being delivered. Skip only the action that cannot be safely mirrored.
+                runCatching {
+                    val actionBuilder = NotificationCompat.Action.Builder(
+                        R.drawable.ic_nuvia_stat,
+                        action.title,
+                        action.actionIntent
+                    )
 
-                // Android separates text RemoteInputs from data-only inputs used for
-                // attachments such as images. Copy both sets so reply actions retain them.
-                val remoteInputs = buildList {
-                    addAll(action.remoteInputs.orEmpty())
-                    addAll(action.dataOnlyRemoteInputs.orEmpty())
-                }.distinctBy { it.resultKey }
-                remoteInputs.forEach { input ->
-                    actionBuilder.addRemoteInput(input.toCompatRemoteInput())
-                }
-                actionBuilder.setAllowGeneratedReplies(action.allowGeneratedReplies)
-                if (Build.VERSION.SDK_INT >= 28) {
-                    val semanticAction = when (action.semanticAction) {
-                        Notification.Action.SEMANTIC_ACTION_REPLY -> NotificationCompat.Action.SEMANTIC_ACTION_REPLY
-                        Notification.Action.SEMANTIC_ACTION_MARK_AS_READ -> NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ
-                        Notification.Action.SEMANTIC_ACTION_MARK_AS_UNREAD -> NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_UNREAD
-                        Notification.Action.SEMANTIC_ACTION_DELETE -> NotificationCompat.Action.SEMANTIC_ACTION_DELETE
-                        Notification.Action.SEMANTIC_ACTION_ARCHIVE -> NotificationCompat.Action.SEMANTIC_ACTION_ARCHIVE
-                        Notification.Action.SEMANTIC_ACTION_MUTE -> NotificationCompat.Action.SEMANTIC_ACTION_MUTE
-                        Notification.Action.SEMANTIC_ACTION_UNMUTE -> NotificationCompat.Action.SEMANTIC_ACTION_UNMUTE
-                        Notification.Action.SEMANTIC_ACTION_THUMBS_UP -> NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_UP
-                        Notification.Action.SEMANTIC_ACTION_THUMBS_DOWN -> NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_DOWN
-                        Notification.Action.SEMANTIC_ACTION_CALL -> NotificationCompat.Action.SEMANTIC_ACTION_CALL
-                        Notification.Action.SEMANTIC_ACTION_PLAY -> NotificationCompat.Action.SEMANTIC_ACTION_PLAY
-                        Notification.Action.SEMANTIC_ACTION_PAUSE -> NotificationCompat.Action.SEMANTIC_ACTION_PAUSE
-                        Notification.Action.SEMANTIC_ACTION_STOP -> NotificationCompat.Action.SEMANTIC_ACTION_STOP
-                        else -> NotificationCompat.Action.SEMANTIC_ACTION_NONE
+                    val remoteInputs = buildList {
+                        addAll(action.remoteInputs.orEmpty())
+                        addAll(action.dataOnlyRemoteInputs.orEmpty())
+                    }.distinctBy { it.resultKey }
+                    remoteInputs.forEach { input ->
+                        actionBuilder.addRemoteInput(input.toCompatRemoteInput())
                     }
-                    actionBuilder.setSemanticAction(semanticAction)
+                    actionBuilder.setAllowGeneratedReplies(action.allowGeneratedReplies)
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        val semanticAction = when (action.semanticAction) {
+                            Notification.Action.SEMANTIC_ACTION_REPLY -> NotificationCompat.Action.SEMANTIC_ACTION_REPLY
+                            Notification.Action.SEMANTIC_ACTION_MARK_AS_READ -> NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ
+                            Notification.Action.SEMANTIC_ACTION_MARK_AS_UNREAD -> NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_UNREAD
+                            Notification.Action.SEMANTIC_ACTION_DELETE -> NotificationCompat.Action.SEMANTIC_ACTION_DELETE
+                            Notification.Action.SEMANTIC_ACTION_ARCHIVE -> NotificationCompat.Action.SEMANTIC_ACTION_ARCHIVE
+                            Notification.Action.SEMANTIC_ACTION_MUTE -> NotificationCompat.Action.SEMANTIC_ACTION_MUTE
+                            Notification.Action.SEMANTIC_ACTION_UNMUTE -> NotificationCompat.Action.SEMANTIC_ACTION_UNMUTE
+                            Notification.Action.SEMANTIC_ACTION_THUMBS_UP -> NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_UP
+                            Notification.Action.SEMANTIC_ACTION_THUMBS_DOWN -> NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_DOWN
+                            Notification.Action.SEMANTIC_ACTION_CALL -> NotificationCompat.Action.SEMANTIC_ACTION_CALL
+                            Notification.Action.SEMANTIC_ACTION_PLAY -> NotificationCompat.Action.SEMANTIC_ACTION_PLAY
+                            Notification.Action.SEMANTIC_ACTION_PAUSE -> NotificationCompat.Action.SEMANTIC_ACTION_PAUSE
+                            Notification.Action.SEMANTIC_ACTION_STOP -> NotificationCompat.Action.SEMANTIC_ACTION_STOP
+                            else -> NotificationCompat.Action.SEMANTIC_ACTION_NONE
+                        }
+                        actionBuilder.setSemanticAction(semanticAction)
+                    }
+                    actionBuilder.addExtras(action.extras)
+                    builder.addAction(actionBuilder.build())
+                }.onFailure { error ->
+                    android.util.Log.w(TAG, "Skipping unsupported action from ${sbn.packageName}", error)
                 }
-                actionBuilder.addExtras(action.extras)
-                builder.addAction(actionBuilder.build())
             }
 
             val replacementTag = "nuvia:${sbn.key}"
