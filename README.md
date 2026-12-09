@@ -163,3 +163,9 @@ On supported Xiaomi/POCO/Redmi HyperOS firmware, the island is rendered by the s
 - Java: 17
 
 The versions are pinned rather than using dynamic `+` versions.
+
+## Nuvia 0.1.16 — reliable source-notification replacement
+
+The notification listener no longer uses the restricted `NotificationManager.activeNotifications` API as a synchronous acknowledgement after posting quiet mirrors. That query can fail or return a stale list before Android updates its active-notification snapshot, causing the listener to leave the source heads-up notification visible.
+
+Nuvia now submits the quiet mirror and a per-app group summary that explicitly includes the newly posted notification, then calls `cancelNotification(sourceKey)`. If either Nuvia submission fails, the source alert is retained. This avoids both duplicate heads-up alerts and silently dropped notifications.
