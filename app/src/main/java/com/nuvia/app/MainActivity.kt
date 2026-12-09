@@ -604,7 +604,7 @@ private fun InboxScreen(notifications: List<NotificationRecord>) {
                         Text("EARLIER", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
                         if (active.isEmpty()) {
                             Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { NuviaStore.clearNotifications(context) }) {
+                            TextButton(onClick = { clearAllNotifications() }) {
                                 Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Clear all", color = Muted, fontSize = 11.sp)
@@ -1180,7 +1180,7 @@ private fun NotificationRow(
             .clip(RoundedCornerShape(17.dp))
             .background(SurfaceOne)
             .border(1.dp, Line.copy(alpha = 0.8f), RoundedCornerShape(17.dp))
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .then(if (onClick != null) Modifier.clickable { onClick.invoke() } else Modifier)
             .padding(13.dp),
         verticalAlignment = Alignment.Top
     ) {
