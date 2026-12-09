@@ -108,4 +108,13 @@ class NotificationDeliveryPolicyTest {
         assertFalse(isQuietCopyChannelImportanceSafe(4, lowImportance = 2, minImportance = 1))
     }
 
+
+    @Test
+    fun sourceIsCancelledOnlyAfterBothNuviaNotificationsAreSubmitted() {
+        assertTrue(shouldCancelSourceNotification(mirrorPostSucceeded = true, appSummaryPostSucceeded = true))
+        assertFalse(shouldCancelSourceNotification(mirrorPostSucceeded = false, appSummaryPostSucceeded = true))
+        assertFalse(shouldCancelSourceNotification(mirrorPostSucceeded = true, appSummaryPostSucceeded = false))
+        assertFalse(shouldCancelSourceNotification(mirrorPostSucceeded = false, appSummaryPostSucceeded = false))
+    }
+
 }
