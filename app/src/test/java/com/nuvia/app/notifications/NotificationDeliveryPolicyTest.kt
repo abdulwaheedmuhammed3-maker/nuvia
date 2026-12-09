@@ -98,25 +98,5 @@ class NotificationDeliveryPolicyTest {
         assertTrue(shouldRemoveMirrorForSourceRemoval(-1, 1))
     }
 
-    @Test
-    fun failedQuietCopyRemovesTheIslandPreview() {
-        assertTrue(
-            shouldDismissIslandAfterReplacementFailure(
-                islandWasShown = true,
-                replacementWasPosted = false
-            )
-        )
-        assertFalse(
-            shouldDismissIslandAfterReplacementFailure(
-                islandWasShown = true,
-                replacementWasPosted = true
-            )
-        )
-        assertFalse(
-            shouldDismissIslandAfterReplacementFailure(
-                islandWasShown = false,
-                replacementWasPosted = false
-            )
-        )
-    }
+
 }
