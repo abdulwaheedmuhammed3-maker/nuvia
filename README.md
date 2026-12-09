@@ -2,7 +2,7 @@
 
 **Nuvia** is an early native Android notification companion built with Kotlin and Jetpack Compose. The first foundation includes a modern dark dashboard, a notification inbox, per-app selection, permission setup, an in-app Dynamic Island preview, a floating overlay preview, and a notification replacement service.
 
-> Project version: 0.1.12.
+> Project version: 0.1.13.
 
 Project status: GitHub Actions builds and tests the debug APK on pushes to main, and builds signed release APKs for version-matched published GitHub Releases. Device-level behaviour still needs verification on the target Android/HyperOS phone.
 
@@ -15,6 +15,18 @@ Project status: GitHub Actions builds and tests the debug APK on pushes to main,
 5. Sync the project, then run the `app` configuration on an Android 8.0+ device.
 
 The project targets Android 16 (API 36) and supports Android 8.0 (API 26) and later.
+
+## Nuvia notification centre (0.1.13)
+
+The **Notifications** tab is Nuvia's in-app notification centre. It captures supported third-party alerts, displays each item with the originating app's installed icon, and separates currently active notifications from earlier items.
+
+- Filter the notification list by source app.
+- Tap a notification to use its original content PendingIntent when still available; otherwise Nuvia opens the source app.
+- The listener reconciles its stored active list against Android's active notifications when the listener reconnects.
+- Removing a source notification or dismissing its Nuvia shade mirror marks the matching item as earlier in Nuvia's centre.
+- Clearing the centre also clears Nuvia's in-memory content-action references.
+
+**Android platform boundary:** a regular third-party app cannot replace or disable Android's system notification shade. Nuvia provides its own full notification-centre screen inside the app; Android continues to own the system pull-down shade. When replacement delivery is enabled, Nuvia can post quiet mirror notifications there.
 
 ## iLauncher Dynamic Island bridge (0.1.12)
 
