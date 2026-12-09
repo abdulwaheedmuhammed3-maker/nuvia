@@ -79,6 +79,14 @@ object NuviaStore {
         }
     }
 
+    fun reconcileActiveNotifications(context: Context, activeKeys: Set<String>) {
+        val current = getNotifications(context)
+        val updated = current.map { record ->
+            if (record.isActive && record.key !in activeKeys) record.copy(isActive = false) else record
+        }
+        if (updated != current) persistNotifications(context, updated)
+    }
+
     fun markNotificationInactive(context: Context, key: String) {
         val current = getNotifications(context)
         val updated = current.map { record ->
