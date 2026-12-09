@@ -376,7 +376,10 @@ class NuviaNotificationListener : NotificationListenerService() {
             val summaryTag = sourceNotificationSummaryTag(sourcePackage)
             val summaryId = sourceNotificationSummaryId(sourcePackage)
             val children = manager.activeNotifications
-                .filter { it.notification.group == groupKey && !it.notification.isGroupSummary }
+                .filter {
+                    it.notification.group == groupKey &&
+                        it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+                }
 
             if (children.isEmpty()) {
                 NotificationManagerCompat.from(this).cancel(summaryTag, summaryId)
@@ -387,13 +390,13 @@ class NuviaNotificationListener : NotificationListenerService() {
             val appIcon = runCatching {
                 packageManager.getApplicationIcon(sourcePackage).toBitmap(width = 96, height = 96)
             }.getOrNull()
-            val newest = children.maxByOrNull { it.notification.getWhen() } ?: children.first()
+            val newest = children.maxByOrNull { it.postTime } ?: children.first()
             val countText = "${children.size} notification${if (children.size == 1) "" else "s"}"
             val style = NotificationCompat.InboxStyle()
                 .setBigContentTitle(appName)
                 .setSummaryText(countText)
 
-            children.sortedByDescending { it.notification.getWhen() }
+            children.sortedByDescending { it.postTime }
                 .take(6)
                 .forEach { child ->
                     val extras = child.notification.extras
@@ -416,7 +419,7 @@ class NuviaNotificationListener : NotificationListenerService() {
                 .setGroupSummary(true)
                 .setNumber(children.size)
                 .setContentIntent(newest.notification.contentIntent)
-                .setWhen(newest.notification.getWhen())
+                .setWhen(newest.postTime)
                 .setShowWhen(true)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(false)
