@@ -668,7 +668,7 @@ private fun AppsScreen() {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Your apps", fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
-                Text("Choose which apps Nuvia manages. With the island on, their alerts appear in the island and are kept quietly in your shade.", color = Muted, fontSize = 12.sp)
+                Text("Choose the apps Nuvia manages. Their alerts appear in Nuvia's notification centre with their original app icons, and can also use the floating island.", color = Muted, fontSize = 12.sp)
             }
         }
         item {
@@ -901,7 +901,7 @@ private fun SettingsScreen(
             SettingSwitch(
                 icon = Icons.Rounded.Waves,
                 title = "Floating island",
-                description = "Show one pop-up in island mode. Selected apps are automatically mirrored quietly to the notification shade, not shown twice.",
+                description = "Show one pop-up in island mode. Selected app alerts are captured in Nuvia's notification centre and mirrored quietly to Android's shade to avoid a second pop-up.",
                 checked = islandEnabled,
                 enabled = true,
                 onCheckedChange = {
@@ -957,9 +957,9 @@ private fun SettingsScreen(
                 icon = Icons.Rounded.Waves,
                 title = "Quiet original notifications",
                 description = if (islandEnabled) {
-                    "Automatic in island mode: selected apps are replaced by silent shade copies, leaving the island as the only pop-up."
+                    "Automatic in island mode: the island handles the pop-up while a silent copy remains in Android's shade. The full notification list is in Nuvia's Notifications tab."
                 } else {
-                    "When island mode is off, replace selected apps' original alerts with quiet copies in the notification shade."
+                    "When island mode is off, selected apps' original alerts are replaced with quiet Android shade copies; Nuvia keeps the source app identity in its own notification centre."
                 },
                 checked = islandEnabled || replacement,
                 enabled = listenerEnabled && canPostQuietCopy && selectedApps > 0 && !islandEnabled,
