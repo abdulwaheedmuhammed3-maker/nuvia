@@ -387,7 +387,11 @@ class NuviaNotificationListener : NotificationListenerService() {
                 latestPostTime = sbn.postTime,
                 latestChildTag = replacementTag
             )
-            if (!summaryPosted) {
+            if (!shouldCancelSourceNotification(
+                    mirrorPostSucceeded = true,
+                    appSummaryPostSucceeded = summaryPosted
+                )
+            ) {
                 NotificationManagerCompat.from(this).cancel(replacementTag, sbn.id)
                 return false
             }
