@@ -513,6 +513,10 @@ private fun SetupStep(number: String, title: String, status: String, complete: B
 @Composable
 private fun InboxScreen(notifications: List<NotificationRecord>) {
     val context = LocalContext.current
+    fun clearAllNotifications() {
+        NuviaStore.clearNotifications(context)
+        NuviaNotificationActions.clear()
+    }
     var selectedPackage by rememberSaveable { mutableStateOf("") }
     val appFilters = remember(notifications) {
         listOf("" to "All apps") + notifications
@@ -579,7 +583,7 @@ private fun InboxScreen(notifications: List<NotificationRecord>) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("ACTIVE NOW", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { NuviaStore.clearNotifications(context) }) {
+                        TextButton(onClick = { clearAllNotifications() }) {
                             Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Clear all", color = Muted, fontSize = 11.sp)
@@ -1090,7 +1094,7 @@ private fun SettingsScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Nuvia for Android", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Early build · Version 0.1.11", color = Muted, fontSize = 10.sp)
+                    Text("Early build · Version 0.1.13", color = Muted, fontSize = 10.sp)
                 }
                 Text("BETA", color = Teal, fontSize = 9.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
             }
