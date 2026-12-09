@@ -375,7 +375,7 @@ class NuviaNotificationListener : NotificationListenerService() {
             val groupKey = sourceNotificationGroupKey(sourcePackage)
             val summaryTag = sourceNotificationSummaryTag(sourcePackage)
             val summaryId = sourceNotificationSummaryId(sourcePackage)
-            val children = manager.activeNotifications
+            val children = activeNotifications.orEmpty()
                 .filter {
                     it.notification.group == groupKey &&
                         it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
