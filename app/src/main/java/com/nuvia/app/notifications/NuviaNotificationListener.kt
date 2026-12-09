@@ -371,7 +371,11 @@ class NuviaNotificationListener : NotificationListenerService() {
         sourceAppName: String? = null
     ): Boolean {
         return runCatching {
-            val manager = getSystemService(NotificationManager::class.java)
+            if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return@runCatching false
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) return@runCatching false
+
             val groupKey = sourceNotificationGroupKey(sourcePackage)
             val summaryTag = sourceNotificationSummaryTag(sourcePackage)
             val summaryId = sourceNotificationSummaryId(sourcePackage)
