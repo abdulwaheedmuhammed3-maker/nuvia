@@ -529,6 +529,7 @@ class NuviaNotificationListener : NotificationListenerService() {
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_MESSAGE = "message"
 
+        private const val TAG = "NuviaNotificationListener"
         private const val CHANNEL_ID = "nuvia_replacements_v2"
         private const val GROUP_KEY_PREFIX = "nuvia-source:"
         private const val NATIVE_PERMANENT_ID = 9999
